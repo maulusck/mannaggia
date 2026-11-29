@@ -98,6 +98,17 @@ Copre tutto: scraper e Google TTS live (se c'è rete), cache, offline, parser, f
 catena voce, root/sudo, loop completo con wall, systemd, audio e halt, pipe chiusa, Ctrl-C, errori.
 La cache vera non la tocca. Se fallisce il live, santiebeati.it ha cambiato HTML: pregate.
 
+## Limiti
+
+Siamo VUA, non santi:
+
+* **santiebeati.it**: se cambia HTML, lo scraper muore. Resta la cache, poi San Kernel Panic.
+* **Google TTS**: endpoint non ufficiale, può sparire domani. Resta espeak.
+* **Offline**: una caduta di rete vale per tutto il run; riavvia per tornare online.
+* **`--shutdown`**: usa `halt` come l'originale; con systemd ferma la macchina ma non la spegne.
+* **Windows**: niente `wall` né `halt`; i colori servono un terminale moderno (`NO_COLOR=1` se no).
+* **`lore/mannaggia.sh`**: niente cache, niente espeak. È lore, non si tocca.
+
 ## Lore
 
 [`lore/mannaggia.sh`](lore/mannaggia.sh) è l'originale in bash + curl, tenuto in vita per rispetto.
