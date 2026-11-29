@@ -13,7 +13,8 @@
 # thanks to : Veteran Unix Admins group on Facebook
 # released under GNU-GPLv3
 ############################################################
-import argparse, html, os, random, re, shlex, shutil, string, subprocess, sys, time
+import argparse, html, os, random, re, shlex, shutil, signal, string, subprocess, sys, time
+from http.client import HTTPException
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -29,6 +30,7 @@ ESPEAK = ("espeak-ng -v it", "espeak -v it")  # offline, il testo va in coda
 SAINT = re.compile(r"<strong>([^<]+)</strong></a>\s*<span>([^<]*)</span>")
 PAGES = re.compile(r"Pagina \d+ di (\d+)")
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+NET = (OSError, HTTPException)  # rete giu', timeout, risposta troncata
 
 
 def paint(code, s):
@@ -67,7 +69,7 @@ def santo():
         n = random.randint(1, pages(first))
         page = first if n == 1 else get(f"{url}?page={n}").decode(errors="replace")
         return random.choice(saints(page))
-    except (OSError, IndexError):  # rete giu' o HTML cambiato: pregate
+    except (*NET, IndexError):  # rete giu' o HTML cambiato: pregate
         return FALLBACK
 
 
@@ -81,7 +83,10 @@ def first(cmds):
 def voices():
     """(player per Google TTS, espeak di riserva): $PLAYER vince sui PLAYERS."""
     env = os.environ.get("PLAYER")
-    return first([env] if env else PLAYERS), first(ESPEAK)
+    player = first([env] if env else PLAYERS)
+    if env and not player:
+        warn(f"$PLAYER non trovato: {env}")
+    return player, first(ESPEAK)
 
 
 def priv(cmd):
@@ -106,7 +111,7 @@ def say(text, player, espeak):
     if player:
         try:
             return run(player, get(TTS + quote(text)))
-        except OSError as e:
+        except NET as e:
             warn(f"Google TTS: {e}")
     if espeak:
         run(espeak + [text])
@@ -130,6 +135,8 @@ def args(argv=None):
 
 def main(argv=None):
     a = args(argv)
+    if hasattr(signal, "SIGPIPE"):  # `mannaggia | head` muore zitto, non con un traceback
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     voice = voices() if a.audio else (None, None)
     if a.audio and not any(voice):
         die("Ok, vuoi l'audio, ma il player dove sta?", 255)

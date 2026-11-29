@@ -1,7 +1,9 @@
 # python3 test_mannaggia.py — tutto: live (se Dio e la rete vogliono), parser, flag,
 # catene audio e privilegi, loop completo con wall/systemd/audio/halt, errori.
-import contextlib, io, os, shutil
+import contextlib, http.client, io, os, shutil, subprocess, sys
 import mannaggia as m
+
+santo = m.santo  # quello vero, prima dei finti
 
 
 def quiet(f, *a):
@@ -48,6 +50,13 @@ assert m.first(["nonesiste-davvero", "sh -c cat"]) == ["sh", "-c", "cat"]
 assert m.first(["nonesiste-davvero"]) is None
 os.environ["PLAYER"] = "sh -c 'cat'"
 assert m.voices()[0] == ["sh", "-c", "cat"]
+os.environ["PLAYER"] = "nonesiste-davvero"
+assert "$PLAYER non trovato" in quiet(m.voices)[1]
+
+# --- pipe chiusa (`mannaggia | head -1`): niente traceback
+p = subprocess.run(f"{sys.executable} -c \"import mannaggia as m; m.santo=lambda: 'x'; "
+                   f"m.main(['--spm', '1e9'])\" | head -1", shell=True, capture_output=True, text=True)
+assert p.stdout.count("\n") == 1 and p.stderr == "", p.stderr
 
 # --- catena privilegi: root diretto, poi sudo, poi niente
 which = shutil.which
@@ -85,9 +94,10 @@ m.santo = ctrl_c
 _, err, code = quiet(m.main, [])
 assert code == 130 and "Amen" in err
 
-# --- Google giu': la voce passa a espeak
-def boom(url): raise OSError("offline")
+# --- rete caduta a meta': San Kernel Panic, e la voce passa a espeak
+def boom(url): raise http.client.IncompleteRead(b"")  # connessione caduta a meta'
 m.get, m.warn = boom, lambda msg: None
+assert santo() == m.FALLBACK  # San Kernel Panic
 m.say("Mannaggia", ["player"], ["espeak"])
 assert calls == [["espeak", "Mannaggia"]]
 
