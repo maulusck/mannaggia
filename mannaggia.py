@@ -15,6 +15,7 @@
 ############################################################
 import argparse, html, os, random, re, shlex, shutil, signal, string, subprocess, sys, time
 from http.client import HTTPException
+from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -31,6 +32,11 @@ SAINT = re.compile(r"<strong>([^<]+)</strong></a>\s*<span>([^<]*)</span>")
 PAGES = re.compile(r"Pagina \d+ di (\d+)")
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 NET = (OSError, HTTPException)  # rete giu', timeout, risposta troncata
+# XDG su Linux/BSD, %LOCALAPPDATA% su Windows, ~/.cache per tutti gli altri (macOS compreso)
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or os.environ.get("LOCALAPPDATA")
+             or Path.home() / ".cache") / "santiebeati.txt"
+online = True  # ponytail: alla prima caduta di rete si resta offline per tutto il run
+saved = None   # santi gia' in CACHE, caricati alla prima occasione
 
 
 def paint(code, s):
@@ -61,16 +67,44 @@ def pages(page):
     return int(m[1]) if m else 1
 
 
+def cached():
+    global saved
+    if saved is None:
+        try:
+            saved = set(CACHE.read_text(encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            saved = set()
+    return saved
+
+
+def remember(found):
+    """Aggiunge alla CACHE i santi nuovi, senza doppioni."""
+    new = set(found) - cached()
+    saved.update(new)
+    if new:
+        try:
+            CACHE.parent.mkdir(parents=True, exist_ok=True)
+            with CACHE.open("a", encoding="utf-8") as f:
+                f.writelines(f"{s}\n" for s in sorted(new))
+        except OSError as e:
+            warn(f"cache: {e}")
+
+
 def santo():
-    """Un santo a caso da santiebeati.it. Se Dio non vuole, San Kernel Panic."""
-    try:
-        url = f"{SITE}/{random.choice(string.ascii_uppercase)}/index.html"
-        first = get(url).decode(errors="replace")
-        n = random.randint(1, pages(first))
-        page = first if n == 1 else get(f"{url}?page={n}").decode(errors="replace")
-        return random.choice(saints(page))
-    except (*NET, IndexError):  # rete giu' o HTML cambiato: pregate
-        return FALLBACK
+    """santiebeati.it, poi la CACHE, poi San Kernel Panic."""
+    global online
+    if online:
+        try:
+            url = f"{SITE}/{random.choice(string.ascii_uppercase)}/index.html"
+            first = get(url).decode(errors="replace")
+            n = random.randint(1, pages(first))
+            found = saints(first if n == 1 else get(f"{url}?page={n}").decode(errors="replace"))
+            remember(found)
+            return random.choice(found)
+        except (*NET, IndexError):  # IndexError: pagina senza santi, HTML cambiato
+            online = False
+            warn(f"santiebeati.it non risponde o ha cambiato HTML: pregate. Santi da {CACHE}")
+    return random.choice(tuple(cached())) if cached() else FALLBACK
 
 
 def first(cmds):
@@ -107,12 +141,14 @@ def run(cmd, data=None):
 
 
 def say(text, player, espeak):
-    """Google TTS col player; se Google non risponde, espeak; se manca pure quello, silenzio."""
-    if player:
+    """Google TTS col player; offline o Google giu', espeak; se manca pure quello, silenzio."""
+    global online
+    if player and online:
         try:
             return run(player, get(TTS + quote(text)))
         except NET as e:
-            warn(f"Google TTS: {e}")
+            online = False
+            warn(f"Google TTS: {e}. Si passa a espeak")
     if espeak:
         run(espeak + [text])
 

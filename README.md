@@ -59,6 +59,18 @@ $PLAYER  →  mpv  →  mplayer  →  ffplay  →  espeak-ng  →  espeak  →  
 `$PLAYER` deve leggere mp3 da stdin. Se Google non risponde, passa a espeak offline.
 Se non trova niente: *"Ok, vuoi l'audio, ma il player dove sta?"*
 
+## Offline
+
+Ogni pagina scaricata finisce in `~/.cache/santiebeati.txt`, un santo per riga, senza doppioni
+(`$XDG_CACHE_HOME` se c'è, `%LOCALAPPDATA%` su Windows). Più lo usi, più santi conosci.
+
+```
+santiebeati.it  →  ~/.cache/santiebeati.txt  →  San Kernel Panic
+```
+
+Alla prima caduta di rete resta offline per tutto il run: santi dalla cache, voce da espeak,
+nessun timeout ripetuto. Niente flag da ricordare: stacca il cavo e prega.
+
 ## Pipe
 
 Niente GUI. È Unix, si compone:
@@ -78,8 +90,9 @@ Fuori dal terminale i colori spariscono da soli. `NO_COLOR=1` li spegne sempre.
 python3 test_mannaggia.py
 ```
 
-Copre tutto: scraper e Google TTS live (se c'è rete), parser, flag, catena voce,
-root/sudo, loop completo con wall, systemd, audio e halt, Ctrl-C, errori.
+Copre tutto: scraper e Google TTS live (se c'è rete), cache, offline, parser, flag,
+catena voce, root/sudo, loop completo con wall, systemd, audio e halt, pipe chiusa, Ctrl-C, errori.
+La cache vera non la tocca.
 Se fallisce il live, santiebeati.it ha cambiato HTML: pregate.
 
 ## Lore
@@ -92,7 +105,7 @@ Stessi flag, voce senza espeak, `--shutdown` solo da root.
 * convertita in `mannaggia.sh` rel 0.2
 * edizione Python con GUI tkinter (via Claude.ai), di Pietro "Legolas" Suffritti
 * sistemata e ottimizzata da @maulusck e Claude: scraper per il nuovo santiebeati.it,
-  zero dipendenze, una sola interfaccia, installabile, voce di riserva offline
+  zero dipendenze, una sola interfaccia, installabile, cache dei santi e modalità offline
 
 **Collaborators**: Enrico "Henryx" Bianchi, Alessandro "Aleskandro" Di Stefano, Davide "kk0nrad" Corrado
 

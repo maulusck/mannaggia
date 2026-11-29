@@ -1,7 +1,10 @@
 # python3 test_mannaggia.py — tutto: live (se Dio e la rete vogliono), parser, flag,
 # catene audio e privilegi, loop completo con wall/systemd/audio/halt, errori.
-import contextlib, http.client, io, os, shutil, subprocess, sys
+import contextlib, http.client, io, os, shutil, subprocess, sys, tempfile
+from pathlib import Path
 import mannaggia as m
+
+m.CACHE = Path(tempfile.mkdtemp()) / "santiebeati.txt"  # mai toccare la cache vera
 
 santo = m.santo  # quello vero, prima dei finti
 
@@ -23,7 +26,8 @@ try:
 except OSError:
     print("offline: salto i test live")
 else:
-    assert m.santo() != m.FALLBACK, "santiebeati.it ha cambiato HTML: pregate"
+    assert m.santo() != m.FALLBACK and m.online, "santiebeati.it ha cambiato HTML: pregate"
+    assert len(m.CACHE.read_text().splitlines()) > 1, "la cache non si riempie"
     mp3 = m.get(m.TTS + "Mannaggia")
     assert mp3[:3] == b"ID3" or mp3[0] == 0xFF, "Google TTS non manda mp3"
 
@@ -31,6 +35,13 @@ else:
 assert "exit 1" in quiet(m.run, ["false"])[1]
 assert "nonesiste-davvero" in quiet(m.run, ["nonesiste-davvero"])[1]
 assert quiet(m.run, ["true"])[1] == ""
+
+# --- cache: append senza doppioni, sopravvive al riavvio
+m.CACHE.write_text("San Vecchio\n")
+m.saved = None
+m.remember(["San Nuovo", "San Vecchio"])
+m.remember(["San Nuovo", "Sant' Altro"])
+assert sorted(m.CACHE.read_text().splitlines()) == ["San Nuovo", "San Vecchio", "Sant' Altro"]
 
 # --- parser
 PAGE = '''<p class="list-count">Schede totali: 1.076 · Pagina 1 di 22 · Schede visualizzate: 50</p>
@@ -94,11 +105,18 @@ m.santo = ctrl_c
 _, err, code = quiet(m.main, [])
 assert code == 130 and "Amen" in err
 
-# --- rete caduta a meta': San Kernel Panic, e la voce passa a espeak
-def boom(url): raise http.client.IncompleteRead(b"")  # connessione caduta a meta'
-m.get, m.warn = boom, lambda msg: None
-assert santo() == m.FALLBACK  # San Kernel Panic
+# --- rete caduta a meta': offline per il resto del run, santi dalla cache, voce a espeak
+def boom(url): raise http.client.IncompleteRead(b"")
+m.get, m.online = boom, True
+_, err, _ = quiet(santo)
+assert "pregate" in err and not m.online
+assert santo() in m.cached()
+m.saved = set()
+assert santo() == m.FALLBACK  # cache vuota: San Kernel Panic
+m.online, m.warn = True, lambda msg: None
 m.say("Mannaggia", ["player"], ["espeak"])
-assert calls == [["espeak", "Mannaggia"]]
+assert calls == [["espeak", "Mannaggia"]] and not m.online
+m.say("Mannaggia", ["player"], ["espeak"])  # offline: Google non si riprova
+assert calls == [["espeak", "Mannaggia"]] * 2
 
 print("ok")
