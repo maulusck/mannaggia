@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mannaggia"
+version = "1.0"
+description = "Mannaggiatore automatico per VUA depressi"
+readme = "README.md"
+requires-python = ">=3.8"
+
+[project.scripts]
+mannaggia = "mannaggia:main"
+
+[tool.setuptools]
+py-modules = ["mannaggia"]

@@ -22,9 +22,10 @@ TTS = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=it&q=
 FALLBACK = "San Kernel Panic protettore dei programmatori disperati"
 SYSTEMD = ("systemd merda, poettering vanaglorioso fonte di danni, "
            "ti strafulmini santa cunegonda bipalluta protrettice dei VUA")
-PLAYERS = ("mpv --really-quiet --no-video -",
+PLAYERS = ("mpv --really-quiet --no-video -",  # leggono l'mp3 di Google da stdin
            "mplayer -really-quiet -noconsolecontrols -cache 1024 -",
            "ffplay -nodisp -autoexit -loglevel quiet -")
+ESPEAK = ("espeak-ng -v it", "espeak -v it")  # offline, il testo va in coda
 SAINT = re.compile(r"<strong>([^<]+)</strong></a>\s*<span>([^<]*)</span>")
 PAGES = re.compile(r"Pagina \d+ di (\d+)")
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
@@ -60,12 +61,17 @@ def santo():
         return FALLBACK
 
 
-def player():
-    """$PLAYER se impostato, altrimenti il primo tra mpv, mplayer, ffplay."""
-    for p in [os.environ["PLAYER"]] if os.environ.get("PLAYER") else PLAYERS:
-        cmd = shlex.split(p)
-        if cmd and shutil.which(cmd[0]):
-            return cmd
+def first(cmds):
+    """Il primo comando installato della lista, o None."""
+    for c in map(shlex.split, cmds):
+        if c and shutil.which(c[0]):
+            return c
+
+
+def voices():
+    """(player per Google TTS, espeak di riserva): $PLAYER vince sui PLAYERS."""
+    env = os.environ.get("PLAYER")
+    return first([env] if env else PLAYERS), first(ESPEAK)
 
 
 def warn(msg):
@@ -79,16 +85,20 @@ def run(cmd, data):
         warn(f"{cmd[0]}: {e}")
 
 
-def say(cmd, text):
-    try:
-        run(cmd, get(TTS + quote(text)))
-    except OSError as e:  # Google TTS irraggiungibile: niente voce, si continua
-        warn(f"TTS: {e}")
+def say(text, player, espeak):
+    """Google TTS col player; se Google non risponde, espeak; se manca pure quello, silenzio."""
+    if player:
+        try:
+            return run(player, get(TTS + quote(text)))
+        except OSError as e:
+            warn(f"TTS: {e}")
+    if espeak:
+        run(espeak + [text], None)
 
 
 def args(argv=None):
     ap = argparse.ArgumentParser(prog="mannaggia", description="Mannaggiatore automatico per VUA depressi")
-    ap.add_argument("--audio", action="store_true", help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay)")
+    ap.add_argument("--audio", action="store_true", help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay, poi espeak)")
     ap.add_argument("--spm", type=float, default=60, metavar="N", help="santi per minuto (default 60)")
     ap.add_argument("--nds", type=int, default=-1, metavar="N", help="numero di santi da invocare (default -1 = infinito)")
     ap.add_argument("--wall", action="store_true", help="invia l'output a tutte le console (sudo wall -n)")
@@ -104,9 +114,9 @@ def args(argv=None):
 
 def main():
     a = args()
-    root = os.geteuid() == 0
-    cmd = player() if a.audio else None
-    if a.audio and not cmd:
+    root = getattr(os, "geteuid", lambda: -1)() == 0  # Windows non ha root
+    voice = voices() if a.audio else (None, None)
+    if a.audio and not any(voice):
         print("Ok, vuoi l'audio, ma il player dove sta?", file=sys.stderr)
         sys.exit(255)
     if a.shutdown and not root:
@@ -124,8 +134,8 @@ def main():
                 run(wall, text.encode())
             else:
                 print(paint("2", f"[{n:03}]"), paint("1;35" if special else "1;33", text), flush=True)
-            if cmd:
-                say(cmd, text)
+            if any(voice):
+                say(text, *voice)
             if a.nds < 0 or n < a.nds:
                 time.sleep(60 / a.spm)
     except KeyboardInterrupt:

@@ -1,4 +1,4 @@
-# python3 test_mannaggia.py — offline: parser, flags, player chain, fallback
+# python3 test_mannaggia.py — offline: parser, flag, catena audio, fallback
 import os
 import mannaggia as m
 
@@ -10,20 +10,24 @@ PAGE = '''<p class="list-count">Schede totali: 1.076 · Pagina 1 di 22 · Schede
 assert m.pages(PAGE) == 22 and m.pages("niente") == 1
 assert m.saints(PAGE) == ["Sant' Achilleo Martire", "Beato Qerim Sadiku Laico, martire"]
 
-# flags
+# flag
 a = m.args(["--off"])
 assert (a.nds, a.shutdown, a.spm, a.audio, a.wall) == (1, True, 60, False, False)
 assert m.args(["--spm", "2", "--nds", "3"]).nds == 3
 
-# player chain: $PLAYER wins, missing binary -> None
+# catena: primo installato vince, $PLAYER scavalca i PLAYERS
+assert m.first(["nonesiste-davvero", "sh -c cat"]) == ["sh", "-c", "cat"]
+assert m.first(["nonesiste-davvero"]) is None
 os.environ["PLAYER"] = "sh -c 'cat'"
-assert m.player() == ["sh", "-c", "cat"]
-os.environ["PLAYER"] = "nonesiste-davvero"
-assert m.player() is None
+assert m.voices()[0] == ["sh", "-c", "cat"]
 
-# rete giu' -> San Kernel Panic
+# rete giu': San Kernel Panic, e la voce passa a espeak
 def boom(url): raise OSError("offline")
-m.get = boom
+m.get, m.warn = boom, lambda msg: None
 assert m.santo() == m.FALLBACK
+calls = []
+m.run = lambda cmd, data: calls.append(cmd)
+m.say("Mannaggia", ["player"], ["espeak"])
+assert calls == [["espeak", "Mannaggia"]]
 
 print("ok")
