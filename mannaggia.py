@@ -35,6 +35,15 @@ def paint(code, s):
     return f"\033[{code}m{s}\033[0m" if COLOR else s
 
 
+def warn(msg):
+    print(paint("31", f"mannaggia: {msg}"), file=sys.stderr)
+
+
+def die(msg, code=1):
+    warn(msg)
+    sys.exit(code)
+
+
 def get(url):
     # il default User-Agent di urllib si becca un 403 da Cloudflare
     with urlopen(Request(url, headers={"User-Agent": "mannaggia"}), timeout=10) as r:
@@ -51,13 +60,14 @@ def pages(page):
 
 
 def santo():
+    """Un santo a caso da santiebeati.it. Se Dio non vuole, San Kernel Panic."""
     try:
         url = f"{SITE}/{random.choice(string.ascii_uppercase)}/index.html"
         first = get(url).decode(errors="replace")
         n = random.randint(1, pages(first))
         page = first if n == 1 else get(f"{url}?page={n}").decode(errors="replace")
         return random.choice(saints(page))
-    except (OSError, IndexError):  # rete giu' o pagina vuota
+    except (OSError, IndexError):  # rete giu' o HTML cambiato: pregate
         return FALLBACK
 
 
@@ -74,15 +84,21 @@ def voices():
     return first([env] if env else PLAYERS), first(ESPEAK)
 
 
-def warn(msg):
-    print(paint("31", f"mannaggia: {msg}"), file=sys.stderr)
+def priv(cmd):
+    """cmd se sei root, sudo cmd se c'e' sudo, None se non c'e' speranza."""
+    if getattr(os, "geteuid", lambda: -1)() == 0:  # Windows non ha root
+        return cmd
+    if shutil.which("sudo"):
+        return ["sudo", *cmd]
 
 
-def run(cmd, data):
+def run(cmd, data=None):
     try:
-        subprocess.run(cmd, input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        rc = subprocess.run(cmd, input=data, stdout=subprocess.DEVNULL).returncode
     except OSError as e:
-        warn(f"{cmd[0]}: {e}")
+        return warn(f"{cmd[0]}: {e}")
+    if rc:
+        warn(f"{shlex.join(cmd)}: exit {rc}")
 
 
 def say(text, player, espeak):
@@ -91,9 +107,9 @@ def say(text, player, espeak):
         try:
             return run(player, get(TTS + quote(text)))
         except OSError as e:
-            warn(f"TTS: {e}")
+            warn(f"Google TTS: {e}")
     if espeak:
-        run(espeak + [text], None)
+        run(espeak + [text])
 
 
 def args(argv=None):
@@ -101,8 +117,8 @@ def args(argv=None):
     ap.add_argument("--audio", action="store_true", help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay, poi espeak)")
     ap.add_argument("--spm", type=float, default=60, metavar="N", help="santi per minuto (default 60)")
     ap.add_argument("--nds", type=int, default=-1, metavar="N", help="numero di santi da invocare (default -1 = infinito)")
-    ap.add_argument("--wall", action="store_true", help="invia l'output a tutte le console (sudo wall -n)")
-    ap.add_argument("--shutdown", action="store_true", help="da root, spegne al termine delle invocazioni")
+    ap.add_argument("--wall", action="store_true", help="invia l'output a tutte le console (wall -n, root o sudo)")
+    ap.add_argument("--shutdown", action="store_true", help="spegne al termine delle invocazioni (halt, root o sudo)")
     ap.add_argument("--off", action="store_true", help="equivale a --nds 1 --shutdown")
     a = ap.parse_args(argv)
     if a.off:
@@ -112,18 +128,16 @@ def args(argv=None):
     return a
 
 
-def main():
-    a = args()
-    root = getattr(os, "geteuid", lambda: -1)() == 0  # Windows non ha root
+def main(argv=None):
+    a = args(argv)
     voice = voices() if a.audio else (None, None)
     if a.audio and not any(voice):
-        print("Ok, vuoi l'audio, ma il player dove sta?", file=sys.stderr)
-        sys.exit(255)
-    if a.shutdown and not root:
-        warn("--shutdown senza root? Niente halt, poveraccio.")
+        die("Ok, vuoi l'audio, ma il player dove sta?", 255)
+    wall, halt = priv(["wall", "-n"]), priv(["halt"])
+    if a.wall and not wall or a.shutdown and not halt:
+        die("--wall e --shutdown vogliono root o sudo")
     if COLOR:
         print(paint("1;31", "  ✝ MANNAGGIA ✝ ") + paint("2", "automatico per VUA depressi\n"))
-    wall = ["wall", "-n"] if root else ["sudo", "wall", "-n"]
     n = 0
     try:
         while a.nds < 0 or n < a.nds:
@@ -139,9 +153,10 @@ def main():
             if a.nds < 0 or n < a.nds:
                 time.sleep(60 / a.spm)
     except KeyboardInterrupt:
-        sys.exit(paint("2", "\nAmen."))
-    if a.shutdown and root:
-        subprocess.run(["halt"])
+        print(paint("2", "\nAmen."), file=sys.stderr)
+        sys.exit(130)
+    if a.shutdown:
+        run(halt)
 
 
 if __name__ == "__main__":
