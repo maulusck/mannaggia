@@ -12,9 +12,13 @@ $ mannaggia
 [003] Mannaggia San Kilian (Chiliano) Vescovo e martire
 ```
 
+Questo script provvede a nominare tutti i santi per voi quando vi sentite depressi.
+
 Quando il kernel panica, systemd si riavvia da solo e il cliente chiama alle tre di notte,
 non sprecate fiato: ci pensa lui. Un santo a caso da [santiebeati.it](https://www.santiebeati.it),
 uno al secondo, per sempre.
+
+*It's developed in Italian, it can be easily adapted in other languages.*
 
 > Funziona finché santiebeati.it non cambia HTML.
 > Quello è nelle mani di Dio: noi speriamo e preghiamo.
@@ -92,8 +96,7 @@ python3 test_mannaggia.py
 
 Copre tutto: scraper e Google TTS live (se c'è rete), cache, offline, parser, flag,
 catena voce, root/sudo, loop completo con wall, systemd, audio e halt, pipe chiusa, Ctrl-C, errori.
-La cache vera non la tocca.
-Se fallisce il live, santiebeati.it ha cambiato HTML: pregate.
+La cache vera non la tocca. Se fallisce il live, santiebeati.it ha cambiato HTML: pregate.
 
 ## Lore
 
