@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 ############################################################
 # Mannaggiatore automatico per VUA depressi
 # idea originale by Alexiobash dallo script incazzatore.sh
@@ -18,7 +18,6 @@
 # --spm <n> : numero di santi per minuto
 # --wall : invia l'output a tutte le console : attenzione , se non siete root o sudoers disattivare il flag -n
 # --nds <n> : numero di santi da invocare (di default continua all'infinito)
-# --nds <n> : numero di santi da invocare (di default continua all'infinito)
 # --shutdown : se nds > 0 e si e` root al termine delle invocazioni spegne
 # --off  : se si e` root invoca un solo santo e spegne (equivale a --nds 1 --shutdown)
 audioflag=false
@@ -30,13 +29,18 @@ ndsflag=false
 wallflag=false
 shutdown=false
 off=false
-DEFPLAYER="mplayer -cache 1024 -"
-PLAYER="${PLAYER:-$DEFPLAYER}"
+# $PLAYER se impostato, altrimenti il primo tra mpv, mplayer, ffplay (come mannaggia.py)
+[ -z "$PLAYER" ] && for p in "mpv --really-quiet --no-video -" \
+	"mplayer -really-quiet -noconsolecontrols -cache 1024 -" \
+	"ffplay -nodisp -autoexit -loglevel quiet -"; do
+	command -v "${p%% *}" >/dev/null && PLAYER="$p" && break
+done
 LC_CTYPE=C
 
 say() {
-	local IFS=+
-	mplayer -ao alsa -really-quiet -noconsolecontrols "http://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&q=$*&tl=it"
+	local q
+	q=$(IFS=+; echo "$*")
+	curl -s "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&q=$q&tl=it" | $PLAYER
 }
 
 if [ $(uname) = "Darwin" ]
@@ -124,16 +128,17 @@ fi
 while [ "$nds" != 0 ]
 	do
 	letter=$(awk '{printf("%c", $1)}' <<<$((RANDOM % 26 + 65)))
-	pages=$(curl -s https://www.santiebeati.it/$letter/ |awk -F'more|\\.html' '/Pagina:/{print $(NF-1);exit}')
+	url=https://www.santiebeati.it/$letter/index.html
+	pages=$(curl -s "$url" | sed -n 's/.*Pagina [0-9]* di \([0-9]*\).*/\1/p' | head -n1)
 	path=
 
 	# Alcune lettere tipo Q e Z hanno una pagina sola
 	if [ -n "$pages" ]; then
 		page=$((RANDOM % pages + 1))
-		[ $page -ne 1 ] && path=more$page.html
+		[ $page -ne 1 ] && path=?page=$page
 	fi
 
-	MANNAGGIA="Mannaggia $(curl -s "https://www.santiebeati.it/$letter/$path" | awk -F'<FONT SIZE="-2">|</FONT> <FONT SIZE="-1"><b>|</b>' '/<a href="\/dettaglio\/.*<FONT/{print $2,$3}' | iconv -f ISO-8859-1| $shufCmd -n1)"
+	MANNAGGIA="Mannaggia $(curl -s "$url$path" | grep -o '<strong>[^<]*</strong></a>[[:space:]]*<span>[^<]*</span>' | sed "s/<[^>]*>//g; s/&#039;/'/g; s/&amp;/\&/g" | $shufCmd -n1)"
 	if [ "$wallflag" = true ]
 		then
 		pot=$(( nds % 50 ))

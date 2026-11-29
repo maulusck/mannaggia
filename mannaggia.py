@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+############################################################
+# Mannaggiatore automatico per VUA depressi - Python Edition
+# idea originale by Alexiobash dallo script incazzatore.sh
+# ampliata, riscritta e mantenuta da Pietro "Legolas" Suffritti
+# convertita in mannaggia.sh rel 0.2
+# Collaborators:
+# Enrico "Henryx" Bianchi, Alessandro "Aleskandro" Di Stefano,
+# Davide "kk0nrad" Corrado
+# patcher e contributors:
+# Marco Placidi, Maurizio "Tannoiser" Lemmo, Matteo Panella
+# Mattia Munari, Paolo Fabbri
+# thanks to : Veteran Unix Admins group on Facebook
+# released under GNU-GPLv3
+############################################################
+import argparse, html, os, random, re, shlex, shutil, string, subprocess, sys, time
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+SITE = "https://www.santiebeati.it"
+TTS = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=it&q="
+FALLBACK = "San Kernel Panic protettore dei programmatori disperati"
+SYSTEMD = ("systemd merda, poettering vanaglorioso fonte di danni, "
+           "ti strafulmini santa cunegonda bipalluta protrettice dei VUA")
+PLAYERS = ("mpv --really-quiet --no-video -",
+           "mplayer -really-quiet -noconsolecontrols -cache 1024 -",
+           "ffplay -nodisp -autoexit -loglevel quiet -")
+SAINT = re.compile(r"<strong>([^<]+)</strong></a>\s*<span>([^<]*)</span>")
+PAGES = re.compile(r"Pagina \d+ di (\d+)")
+COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+
+
+def paint(code, s):
+    return f"\033[{code}m{s}\033[0m" if COLOR else s
+
+
+def get(url):
+    # il default User-Agent di urllib si becca un 403 da Cloudflare
+    with urlopen(Request(url, headers={"User-Agent": "mannaggia"}), timeout=10) as r:
+        return r.read()
+
+
+def saints(page):
+    return [html.unescape(f"{n} {t}".strip()) for n, t in SAINT.findall(page)]
+
+
+def pages(page):
+    m = PAGES.search(page)
+    return int(m[1]) if m else 1
+
+
+def santo():
+    try:
+        url = f"{SITE}/{random.choice(string.ascii_uppercase)}/index.html"
+        first = get(url).decode(errors="replace")
+        n = random.randint(1, pages(first))
+        page = first if n == 1 else get(f"{url}?page={n}").decode(errors="replace")
+        return random.choice(saints(page))
+    except (OSError, IndexError):  # rete giu' o pagina vuota
+        return FALLBACK
+
+
+def player():
+    """$PLAYER se impostato, altrimenti il primo tra mpv, mplayer, ffplay."""
+    for p in [os.environ["PLAYER"]] if os.environ.get("PLAYER") else PLAYERS:
+        cmd = shlex.split(p)
+        if cmd and shutil.which(cmd[0]):
+            return cmd
+
+
+def warn(msg):
+    print(paint("31", f"mannaggia: {msg}"), file=sys.stderr)
+
+
+def run(cmd, data):
+    try:
+        subprocess.run(cmd, input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        warn(f"{cmd[0]}: {e}")
+
+
+def say(cmd, text):
+    try:
+        run(cmd, get(TTS + quote(text)))
+    except OSError as e:  # Google TTS irraggiungibile: niente voce, si continua
+        warn(f"TTS: {e}")
+
+
+def args(argv=None):
+    ap = argparse.ArgumentParser(prog="mannaggia", description="Mannaggiatore automatico per VUA depressi")
+    ap.add_argument("--audio", action="store_true", help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay)")
+    ap.add_argument("--spm", type=float, default=60, metavar="N", help="santi per minuto (default 60)")
+    ap.add_argument("--nds", type=int, default=-1, metavar="N", help="numero di santi da invocare (default -1 = infinito)")
+    ap.add_argument("--wall", action="store_true", help="invia l'output a tutte le console (sudo wall -n)")
+    ap.add_argument("--shutdown", action="store_true", help="da root, spegne al termine delle invocazioni")
+    ap.add_argument("--off", action="store_true", help="equivale a --nds 1 --shutdown")
+    a = ap.parse_args(argv)
+    if a.off:
+        a.nds, a.shutdown = 1, True
+    if a.spm <= 0:
+        ap.error("--spm deve essere > 0")
+    return a
+
+
+def main():
+    a = args()
+    root = os.geteuid() == 0
+    cmd = player() if a.audio else None
+    if a.audio and not cmd:
+        print("Ok, vuoi l'audio, ma il player dove sta?", file=sys.stderr)
+        sys.exit(255)
+    if a.shutdown and not root:
+        warn("--shutdown senza root? Niente halt, poveraccio.")
+    if COLOR:
+        print(paint("1;31", "  ✝ MANNAGGIA ✝ ") + paint("2", "automatico per VUA depressi\n"))
+    wall = ["wall", "-n"] if root else ["sudo", "wall", "-n"]
+    n = 0
+    try:
+        while a.nds < 0 or n < a.nds:
+            n += 1
+            special = a.wall and n % 50 == 0
+            text = SYSTEMD if special else f"Mannaggia {santo()}"
+            if a.wall and not special:
+                run(wall, text.encode())
+            else:
+                print(paint("2", f"[{n:03}]"), paint("1;35" if special else "1;33", text), flush=True)
+            if cmd:
+                say(cmd, text)
+            if a.nds < 0 or n < a.nds:
+                time.sleep(60 / a.spm)
+    except KeyboardInterrupt:
+        sys.exit(paint("2", "\nAmen."))
+    if a.shutdown and root:
+        subprocess.run(["halt"])
+
+
+if __name__ == "__main__":
+    main()
