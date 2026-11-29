@@ -13,7 +13,18 @@
 # thanks to : Veteran Unix Admins group on Facebook
 # released under GNU-GPLv3
 ############################################################
-import argparse, html, os, random, re, shlex, shutil, signal, string, subprocess, sys, time
+import argparse
+import html
+import os
+import random
+import re
+import shlex
+import shutil
+import signal
+import string
+import subprocess
+import sys
+import time
 from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote
@@ -27,16 +38,20 @@ SYSTEMD = ("systemd merda, poettering vanaglorioso fonte di danni, "
 PLAYERS = ("mpv --really-quiet --no-video -",  # leggono l'mp3 di Google da stdin
            "mplayer -really-quiet -noconsolecontrols -cache 1024 -",
            "ffplay -nodisp -autoexit -loglevel quiet -")
-ESPEAK = ("espeak-ng -v it", "espeak -v it")  # offline, il testo va in coda
+# voci offline, tutte leggono il testo da stdin: Linux/BSD, macOS, Windows (SAPI, c'e' sempre)
+LOCAL = ("espeak-ng -v it", "espeak -v it", "say -v Alice",
+         "powershell -NoProfile -Command \"[Console]::InputEncoding=[Text.Encoding]::UTF8; "
+         "Add-Type -AssemblyName System.Speech; "
+         "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak([Console]::In.ReadToEnd())\"")
 SAINT = re.compile(r"<strong>([^<]+)</strong></a>\s*<span>([^<]*)</span>")
 PAGES = re.compile(r"Pagina \d+ di (\d+)")
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 NET = (OSError, HTTPException)  # rete giu', timeout, risposta troncata
 # XDG su Linux/BSD, %LOCALAPPDATA% su Windows, ~/.cache per tutti gli altri (macOS compreso)
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or os.environ.get("LOCALAPPDATA")
-             or Path.home() / ".cache") / "santiebeati.txt"
-online = True  # ponytail: alla prima caduta di rete si resta offline per tutto il run
-saved = None   # santi gia' in CACHE, caricati alla prima occasione
+             or Path.home() / ".cache") / "mannaggia" / "santi.txt"
+TAGLINE = "Mannaggiatore automatico per VUA depressi"  # pyproject e README la copiano, il test controlla
+RULE = "─" * (len(TAGLINE) + 4)  # largo quanto l'intestazione: la TAGLINE piu' le due croci
 
 
 def paint(code, s):
@@ -58,6 +73,10 @@ def get(url):
         return r.read()
 
 
+def fetch(url):
+    return get(url).decode(errors="replace")
+
+
 def saints(page):
     return [html.unescape(f"{n} {t}".strip()) for n, t in SAINT.findall(page)]
 
@@ -67,44 +86,59 @@ def pages(page):
     return int(m[1]) if m else 1
 
 
-def cached():
-    global saved
-    if saved is None:
+class Mannaggiatore:
+    """Il mannaggiatore vero e proprio: tira giù i santi dal paradiso, li ricorda, li pronuncia."""
+
+    def __init__(self, cache):
+        self.cache = cache
+        self.online = True  # ponytail: alla prima caduta di rete si resta offline per tutto il run
+        self.pages = {}     # quante pagine ha ogni lettera: contate una volta, poi una richiesta per santo
         try:
-            saved = set(CACHE.read_text(encoding="utf-8", errors="replace").splitlines())
+            self.saved = set(cache.read_text(encoding="utf-8", errors="replace").splitlines())
         except OSError:
-            saved = set()
-    return saved
+            self.saved = set()
 
-
-def remember(found):
-    """Aggiunge alla CACHE i santi nuovi, senza doppioni."""
-    new = set(found) - cached()
-    saved.update(new)
-    if new:
+    def remember(self, found):
+        """Aggiunge alla cache i santi nuovi, senza doppioni."""
+        new = set(found) - self.saved
+        if not new:
+            return
+        self.saved |= new
         try:
-            CACHE.parent.mkdir(parents=True, exist_ok=True)
-            with CACHE.open("a", encoding="utf-8") as f:
-                f.writelines(f"{s}\n" for s in sorted(new))
+            self.cache.parent.mkdir(parents=True, exist_ok=True)
+            with self.cache.open("a", encoding="utf-8") as f:
+                f.writelines(f"{s}\n" for s in new)
         except OSError as e:
             warn(f"cache: {e}")
 
+    def scrape(self):
+        url = f"{SITE}/{random.choice(string.ascii_uppercase)}/index.html"
+        if url not in self.pages:
+            self.pages[url] = pages(fetch(url))
+        found = saints(fetch(f"{url}?page={random.randint(1, self.pages[url])}"))
+        self.remember(found)
+        return random.choice(found)  # pagina senza santi (HTML cambiato): IndexError, lo gestisce santo()
 
-def santo():
-    """santiebeati.it, poi la CACHE, poi San Kernel Panic."""
-    global online
-    if online:
-        try:
-            url = f"{SITE}/{random.choice(string.ascii_uppercase)}/index.html"
-            first = get(url).decode(errors="replace")
-            n = random.randint(1, pages(first))
-            found = saints(first if n == 1 else get(f"{url}?page={n}").decode(errors="replace"))
-            remember(found)
-            return random.choice(found)
-        except (*NET, IndexError):  # IndexError: pagina senza santi, HTML cambiato
-            online = False
-            warn(f"santiebeati.it non risponde o ha cambiato HTML: pregate. Santi da {CACHE}")
-    return random.choice(tuple(cached())) if cached() else FALLBACK
+    def santo(self):
+        """Un santo a caso: da santiebeati.it, poi dalla cache, poi San Kernel Panic."""
+        if self.online:
+            try:
+                return self.scrape()
+            except (*NET, IndexError):
+                self.online = False
+                warn(f"santiebeati.it non risponde o ha cambiato HTML: pregate. Santi da {self.cache}")
+        return random.choice(tuple(self.saved)) if self.saved else FALLBACK
+
+    def say(self, text, player, local):
+        """Google TTS col player; offline o Google giu', voce locale; se manca pure quella, silenzio."""
+        if player and self.online:
+            try:
+                return run(player, get(TTS + quote(text)))
+            except NET as e:
+                self.online = False
+                warn(f"Google TTS: {e}. Si passa alla voce locale")
+        if local:
+            run(local, text.encode())
 
 
 def first(cmds):
@@ -115,17 +149,30 @@ def first(cmds):
 
 
 def voices():
-    """(player per Google TTS, espeak di riserva): $PLAYER vince sui PLAYERS."""
+    """(player per Google TTS, voce offline di riserva): $PLAYER vince sui PLAYERS."""
     env = os.environ.get("PLAYER")
     player = first([env] if env else PLAYERS)
     if env and not player:
         warn(f"$PLAYER non trovato: {env}")
-    return player, first(ESPEAK)
+    return player, first(LOCAL)
+
+
+def system(plat=sys.platform):
+    """(wall, spegnimento) come li chiama ogni OS."""
+    if plat == "win32":  # msg.exe manca su Windows Home
+        return ["msg", "*"], ["shutdown", "/s", "/t", "0"]
+    if plat.startswith("linux"):  # -n: niente banner, solo util-linux
+        return ["wall", "-n"], ["shutdown", "-h", "now"]
+    if plat == "darwin":
+        return ["wall"], ["shutdown", "-h", "now"]
+    return ["wall"], ["shutdown", "-p", "now"]  # BSD: -h ferma soltanto, -p spegne
 
 
 def priv(cmd):
     """cmd se sei root, sudo cmd se c'e' sudo, None se non c'e' speranza."""
-    if getattr(os, "geteuid", lambda: -1)() == 0:  # Windows non ha root
+    if os.name == "nt":  # niente root: basta che ci sia (il sudo di Windows 11 non serve)
+        return cmd if shutil.which(cmd[0]) else None
+    if os.geteuid() == 0:
         return cmd
     if shutil.which("sudo"):
         return ["sudo", *cmd]
@@ -140,27 +187,14 @@ def run(cmd, data=None):
         warn(f"{shlex.join(cmd)}: exit {rc}")
 
 
-def say(text, player, espeak):
-    """Google TTS col player; offline o Google giu', espeak; se manca pure quello, silenzio."""
-    global online
-    if player and online:
-        try:
-            return run(player, get(TTS + quote(text)))
-        except NET as e:
-            online = False
-            warn(f"Google TTS: {e}. Si passa a espeak")
-    if espeak:
-        run(espeak + [text])
-
-
 def args(argv=None):
-    ap = argparse.ArgumentParser(prog="mannaggia", description="Mannaggiatore automatico per VUA depressi")
-    ap.add_argument("--audio", action="store_true", help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay, poi espeak)")
-    ap.add_argument("--spm", type=float, default=60, metavar="N", help="santi per minuto (default 60)")
-    ap.add_argument("--nds", type=int, default=-1, metavar="N", help="numero di santi da invocare (default -1 = infinito)")
-    ap.add_argument("--wall", action="store_true", help="invia l'output a tutte le console (wall -n, root o sudo)")
-    ap.add_argument("--shutdown", action="store_true", help="spegne al termine delle invocazioni (halt, root o sudo)")
-    ap.add_argument("--off", action="store_true", help="equivale a --nds 1 --shutdown")
+    ap = argparse.ArgumentParser(prog="mannaggia", description=TAGLINE)
+    ap.add_argument("-a", "--audio", action="store_true", help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay, poi espeak|say|SAPI)")
+    ap.add_argument("-s", "--spm", type=float, default=60, metavar="N", help="santi per minuto, al massimo: ognuno va tirato giù dal paradiso (default 60)")
+    ap.add_argument("-n", "--nds", type=int, default=-1, metavar="N", help="numero di santi da invocare (default -1 = infinito)")
+    ap.add_argument("-w", "--wall", action="store_true", help="invia l'output a tutte le console (wall, root o sudo; msg su Windows)")
+    ap.add_argument("-S", "--shutdown", action="store_true", help="spegne al termine delle invocazioni (shutdown, root o sudo)")
+    ap.add_argument("-o", "--off", action="store_true", help="equivale a --nds 1 --shutdown")
     a = ap.parse_args(argv)
     if a.off:
         a.nds, a.shutdown = 1, True
@@ -169,37 +203,57 @@ def args(argv=None):
     return a
 
 
+def amen(sig, frame):
+    sys.exit(128 + sig)  # 130 Ctrl-C, 143 kill: come vuole la shell
+
+
+def receipt(n):
+    total = f"{n} {'santo' if n == 1 else 'santi'}"
+    print(paint("2", f"\r{RULE}\nTOTALE{total:>{len(RULE) - 6}}\nAmen."), file=sys.stderr)  # \r copre il ^C
+
+
 def main(argv=None):
     a = args(argv)
-    if hasattr(signal, "SIGPIPE"):  # `mannaggia | head` muore zitto, non con un traceback
-        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    for sig in (signal.SIGINT, signal.SIGTERM):  # ovunque: startup, sudo, player, shutdown
+        signal.signal(sig, amen)
+    if hasattr(sys.stdout, "reconfigure"):  # Windows in pipe scrive cp1252: San Łukasz non deve crashare
+        sys.stdout.reconfigure(errors="replace")
     voice = voices() if a.audio else (None, None)
     if a.audio and not any(voice):
         die("Ok, vuoi l'audio, ma il player dove sta?", 255)
-    wall, halt = priv(["wall", "-n"]), priv(["halt"])
-    if a.wall and not wall or a.shutdown and not halt:
-        die("--wall e --shutdown vogliono root o sudo")
-    if COLOR:
-        print(paint("1;31", "  ✝ MANNAGGIA ✝ ") + paint("2", "automatico per VUA depressi\n"))
-    n = 0
+    wall, off = map(priv, system())
+    if a.wall and not wall or a.shutdown and not off:
+        die("--wall e --shutdown vogliono root o sudo (su Windows: msg.exe, niente su Home)")
+    if os.name == "nt":
+        os.system("")  # ponytail: accende i colori ANSI nella vecchia console di Windows
+    m = Mannaggiatore(CACHE)
+    # lo scontrino va su stderr, i santi su stdout: in pipe passano solo loro
+    name, rest = TAGLINE.split(" ", 1)
+    print(paint("1;31", f"✝ {name.upper()} ✝ ") + paint("2", rest), paint("2", RULE), sep="\n", file=sys.stderr)
+    n = 0  # santi stampati
     try:
         while a.nds < 0 or n < a.nds:
-            n += 1
-            special = a.wall and n % 50 == 0
-            text = SYSTEMD if special else f"Mannaggia {santo()}"
+            t = time.monotonic()  # il tempo di rete, voce e wall si scala dalla pausa
+            ticket = n + 1
+            special = a.wall and ticket % 50 == 0
+            text = SYSTEMD if special else f"Mannaggia {m.santo()}"
             if a.wall and not special:
                 run(wall, text.encode())
             else:
-                print(paint("2", f"[{n:03}]"), paint("1;35" if special else "1;33", text), flush=True)
+                print(paint("2", f"{ticket:04} {time.strftime('%H:%M:%S')}"),
+                      paint("1;35" if special else "1;33", text), flush=True)
+            n = ticket
             if any(voice):
-                say(text, *voice)
+                m.say(text, *voice)
             if a.nds < 0 or n < a.nds:
-                time.sleep(60 / a.spm)
-    except KeyboardInterrupt:
-        print(paint("2", "\nAmen."), file=sys.stderr)
-        sys.exit(130)
+                time.sleep(max(0, 60 / a.spm - (time.monotonic() - t)))
+    except OSError:  # stdout chiuso (`mannaggia | head`): niente traceback, anche senza SIGPIPE
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(141)
+    finally:
+        receipt(n)
     if a.shutdown:
-        run(halt)
+        run(off)
 
 
 if __name__ == "__main__":
