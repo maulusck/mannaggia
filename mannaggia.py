@@ -33,25 +33,60 @@ from urllib.request import Request, urlopen
 SITE = "https://www.santiebeati.it"
 TTS = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=it&q="
 FALLBACK = "San Kernel Panic protettore dei programmatori disperati"
-SYSTEMD = ("systemd merda, poettering vanaglorioso fonte di danni, "
-           "ti strafulmini santa cunegonda bipalluta protrettice dei VUA")
-PLAYERS = ("mpv --really-quiet --no-video -",  # leggono l'mp3 di Google da stdin
-           "mplayer -really-quiet -noconsolecontrols -cache 1024 -",
-           "ffplay -nodisp -autoexit -loglevel quiet -")
+SYSTEMD = (
+    "systemd merda, poettering vanaglorioso fonte di danni, "
+    "ti strafulmini santa cunegonda bipalluta protrettice dei VUA"
+)
+PLAYERS = (
+    "mpv --really-quiet --no-video -",  # leggono l'mp3 di Google da stdin
+    "mplayer -really-quiet -noconsolecontrols -cache 1024 -",
+    "ffplay -nodisp -autoexit -loglevel quiet -",
+)
 # voci offline, tutte leggono il testo da stdin: Linux/BSD, macOS, Windows (SAPI, c'e' sempre)
-LOCAL = ("espeak-ng -v it", "espeak -v it", "say -v Alice",
-         "powershell -NoProfile -Command \"[Console]::InputEncoding=[Text.Encoding]::UTF8; "
-         "Add-Type -AssemblyName System.Speech; "
-         "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak([Console]::In.ReadToEnd())\"")
+LOCAL = (
+    "espeak-ng -v it",
+    "espeak -v it",
+    "say -v Alice",
+    'powershell -NoProfile -Command "[Console]::InputEncoding=[Text.Encoding]::UTF8; '
+    "Add-Type -AssemblyName System.Speech; "
+    '(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak([Console]::In.ReadToEnd())"',
+)
+# voce da prete per mpv: -10% stessa velocita', scura, un po' monotona (copia robot a 24000/144 Hz), un filo d'eco
+PRETE = (
+    "rubberband=pitch=0.9:formant=preserved:pitchq=quality,lowpass=f=3500,asplit[a][b];"
+    r"[b]afftfilt=real=hypot(re\,im):imag=0:win_size=576:overlap=0.75,volume=0.4[r];"
+    "[a]volume=0.7[o];[o][r]amix=inputs=2:normalize=0,aecho=0.8:0.6:60|150:0.25|0.12"
+)
+# ommm da basso profondo sotto la voce: Do a 65.4 Hz con 12 armoniche (8a e 12a spinte, fischio di gola), 6 s
+OM = (
+    "aevalsrc='0.06*("
+    + "+".join(
+        f"{w}*sin(2*PI*{65.4 * n:g}*t)"
+        for n, w in enumerate(
+            (1, 0.8, 0.6, 0.45, 0.35, 0.25, 0.18, 0.3, 0.06, 0.05, 0.04, 0.12), 1
+        )
+    )
+    + ")*(1+0.04*sin(2*PI*5*t))':s=24000:d=6,equalizer=f=450:t=q:w=1.5:g=6,lowpass=f=1200,"
+    "afade=t=in:d=0.5,afade=t=out:st=4:d=2,aecho=0.8:0.7:60|160|320:0.35|0.22|0.12"
+)
 SAINT = re.compile(r"<strong>([^<]+)</strong></a>\s*<span>([^<]*)</span>")
 PAGES = re.compile(r"Pagina \d+ di (\d+)")
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 NET = (OSError, HTTPException)  # rete giu', timeout, risposta troncata
 # XDG su Linux/BSD, %LOCALAPPDATA% su Windows, ~/.cache per tutti gli altri (macOS compreso)
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or os.environ.get("LOCALAPPDATA")
-             or Path.home() / ".cache") / "mannaggia" / "santi.txt"
+CACHE = (
+    Path(
+        os.environ.get("XDG_CACHE_HOME")
+        or os.environ.get("LOCALAPPDATA")
+        or Path.home() / ".cache"
+    )
+    / "mannaggia"
+    / "santi.txt"
+)
 TAGLINE = "Mannaggiatore automatico per VUA depressi"  # pyproject e README la copiano, il test controlla
-RULE = "─" * (len(TAGLINE) + 4)  # largo quanto l'intestazione: la TAGLINE piu' le due croci
+RULE = "─" * (
+    len(TAGLINE) + 4
+)  # largo quanto l'intestazione: la TAGLINE piu' le due croci
 
 
 def paint(code, s):
@@ -92,9 +127,13 @@ class Mannaggiatore:
     def __init__(self, cache):
         self.cache = cache
         self.online = True  # ponytail: alla prima caduta di rete si resta offline per tutto il run
-        self.pages = {}     # quante pagine ha ogni lettera: contate una volta, poi una richiesta per santo
+        self.pages = (
+            {}
+        )  # quante pagine ha ogni lettera: contate una volta, poi una richiesta per santo
         try:
-            self.saved = set(cache.read_text(encoding="utf-8", errors="replace").splitlines())
+            self.saved = set(
+                cache.read_text(encoding="utf-8", errors="replace").splitlines()
+            )
         except OSError:
             self.saved = set()
 
@@ -117,7 +156,9 @@ class Mannaggiatore:
             self.pages[url] = pages(fetch(url))
         found = saints(fetch(f"{url}?page={random.randint(1, self.pages[url])}"))
         self.remember(found)
-        return random.choice(found)  # pagina senza santi (HTML cambiato): IndexError, lo gestisce santo()
+        return random.choice(
+            found
+        )  # pagina senza santi (HTML cambiato): IndexError, lo gestisce santo()
 
     def santo(self):
         """Un santo a caso: da santiebeati.it, poi dalla cache, poi San Kernel Panic."""
@@ -126,7 +167,9 @@ class Mannaggiatore:
                 return self.scrape()
             except (*NET, IndexError):
                 self.online = False
-                warn(f"santiebeati.it non risponde o ha cambiato HTML: pregate. Santi da {self.cache}")
+                warn(
+                    f"santiebeati.it non risponde o ha cambiato HTML: pregate. Santi da {self.cache}"
+                )
         return random.choice(tuple(self.saved)) if self.saved else FALLBACK
 
     def say(self, text, player, local):
@@ -157,6 +200,39 @@ def voices():
     return player, first(LOCAL)
 
 
+def prete(player):
+    """mpv con la voce da prete. Senza mpv, o se il suo ffmpeg non ha rubberband, voce normale."""
+    if (
+        not player or Path(player[0]).stem != "mpv"
+    ):  # ffplay esce 0 anche col filtro rotto: non si fida
+        warn("--prete vuole mpv: niente tonaca")
+        return player
+    fx = f"--af=lavfi=[{PRETE}]"
+    try:  # 50 ms di silenzio nel filtro: se mpv esce male, manca qualcosa
+        ok = not subprocess.run(
+            [player[0], "--ao=null", fx, "av://lavfi:anullsrc=d=0.05"],
+            timeout=10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    if not ok:
+        warn("--prete: l'mpv di questo sistema non ha rubberband, niente tonaca")
+        return player
+    return player[:1] + [fx] + player[1:]
+
+
+def ommm():
+    """mpv o ffplay, che l'ommm se lo generano da soli (niente rete), o None."""
+    for cmd in (
+        ["mpv", "--really-quiet", "--no-video", "av://lavfi:" + OM],
+        ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-f", "lavfi", OM],
+    ):
+        if shutil.which(cmd[0]):
+            return cmd
+
+
 def system(plat=sys.platform):
     """(wall, spegnimento) come li chiama ogni OS."""
     if plat == "win32":  # msg.exe manca su Windows Home
@@ -170,7 +246,9 @@ def system(plat=sys.platform):
 
 def priv(cmd):
     """cmd se sei root, sudo cmd se c'e' sudo, None se non c'e' speranza."""
-    if os.name == "nt":  # niente root: basta che ci sia (il sudo di Windows 11 non serve)
+    if (
+        os.name == "nt"
+    ):  # niente root: basta che ci sia (il sudo di Windows 11 non serve)
         return cmd if shutil.which(cmd[0]) else None
     if os.geteuid() == 0:
         return cmd
@@ -180,7 +258,10 @@ def priv(cmd):
 
 def run(cmd, data=None):
     try:
-        rc = subprocess.run(cmd, input=data, stdout=subprocess.DEVNULL).returncode
+        # stderr muto (pw.conf & co.): un fallimento esce comunque come "exit N"; sudo chiede su /dev/tty
+        rc = subprocess.run(
+            cmd, input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ).returncode
     except OSError as e:
         return warn(f"{cmd[0]}: {e}")
     if rc:
@@ -189,15 +270,59 @@ def run(cmd, data=None):
 
 def args(argv=None):
     ap = argparse.ArgumentParser(prog="mannaggia", description=TAGLINE)
-    ap.add_argument("-a", "--audio", action="store_true", help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay, poi espeak|say|SAPI)")
-    ap.add_argument("-s", "--spm", type=float, default=60, metavar="N", help="santi per minuto, al massimo: ognuno va tirato giù dal paradiso (default 60)")
-    ap.add_argument("-n", "--nds", type=int, default=-1, metavar="N", help="numero di santi da invocare (default -1 = infinito)")
-    ap.add_argument("-w", "--wall", action="store_true", help="invia l'output a tutte le console (wall, root o sudo; msg su Windows)")
-    ap.add_argument("-S", "--shutdown", action="store_true", help="spegne al termine delle invocazioni (shutdown, root o sudo)")
-    ap.add_argument("-o", "--off", action="store_true", help="equivale a --nds 1 --shutdown")
+    ap.add_argument(
+        "-a",
+        "--audio",
+        action="store_true",
+        help="pronuncia i santi (Google TTS via $PLAYER|mpv|mplayer|ffplay, poi espeak|say|SAPI)",
+    )
+    ap.add_argument(
+        "-p",
+        "--prete",
+        action="store_true",
+        help="voce da prete: piu' bassa, monotona, con eco (mpv con rubberband, implica --audio)",
+    )
+    ap.add_argument(
+        "-m",
+        "--om",
+        action="store_true",
+        help="ommm da basso profondo sotto ogni santo, con o senza voce (mpv|ffplay)",
+    )
+    ap.add_argument(
+        "-s",
+        "--spm",
+        type=float,
+        default=60,
+        metavar="N",
+        help="santi per minuto, al massimo: ognuno va tirato giù dal paradiso (default 60)",
+    )
+    ap.add_argument(
+        "-n",
+        "--nds",
+        type=int,
+        default=-1,
+        metavar="N",
+        help="numero di santi da invocare (default -1 = infinito)",
+    )
+    ap.add_argument(
+        "-w",
+        "--wall",
+        action="store_true",
+        help="invia l'output a tutte le console (wall, root o sudo; msg su Windows)",
+    )
+    ap.add_argument(
+        "-S",
+        "--shutdown",
+        action="store_true",
+        help="spegne al termine delle invocazioni (shutdown, root o sudo)",
+    )
+    ap.add_argument(
+        "-o", "--off", action="store_true", help="equivale a --nds 1 --shutdown"
+    )
     a = ap.parse_args(argv)
     if a.off:
         a.nds, a.shutdown = 1, True
+    a.audio |= a.prete
     if a.spm <= 0:
         ap.error("--spm deve essere > 0")
     return a
@@ -209,27 +334,48 @@ def amen(sig, frame):
 
 def receipt(n):
     total = f"{n} {'santo' if n == 1 else 'santi'}"
-    print(paint("2", f"\r{RULE}\nTOTALE{total:>{len(RULE) - 6}}\nAmen."), file=sys.stderr)  # \r copre il ^C
+    print(
+        paint("2", f"\r{RULE}\nTOTALE{total:>{len(RULE) - 6}}\nAmen."), file=sys.stderr
+    )  # \r copre il ^C
 
 
 def main(argv=None):
     a = args(argv)
-    for sig in (signal.SIGINT, signal.SIGTERM):  # ovunque: startup, sudo, player, shutdown
+    for sig in (
+        signal.SIGINT,
+        signal.SIGTERM,
+    ):  # ovunque: startup, sudo, player, shutdown
         signal.signal(sig, amen)
-    if hasattr(sys.stdout, "reconfigure"):  # Windows in pipe scrive cp1252: San Łukasz non deve crashare
+    if hasattr(
+        sys.stdout, "reconfigure"
+    ):  # Windows in pipe scrive cp1252: San Łukasz non deve crashare
         sys.stdout.reconfigure(errors="replace")
     voice = voices() if a.audio else (None, None)
     if a.audio and not any(voice):
         die("Ok, vuoi l'audio, ma il player dove sta?", 255)
+    if a.prete:
+        voice = prete(voice[0]), voice[1]
+    om = ommm() if a.om else None
+    if a.om and not om:
+        die("Ok, vuoi l'ommm, ma mpv o ffplay dove stanno?", 255)
     wall, off = map(priv, system())
     if a.wall and not wall or a.shutdown and not off:
-        die("--wall e --shutdown vogliono root o sudo (su Windows: msg.exe, niente su Home)")
+        die(
+            "--wall e --shutdown vogliono root o sudo (su Windows: msg.exe, niente su Home)"
+        )
     if os.name == "nt":
-        os.system("")  # ponytail: accende i colori ANSI nella vecchia console di Windows
+        os.system(
+            ""
+        )  # ponytail: accende i colori ANSI nella vecchia console di Windows
     m = Mannaggiatore(CACHE)
     # lo scontrino va su stderr, i santi su stdout: in pipe passano solo loro
     name, rest = TAGLINE.split(" ", 1)
-    print(paint("1;31", f"✝ {name.upper()} ✝ ") + paint("2", rest), paint("2", RULE), sep="\n", file=sys.stderr)
+    print(
+        paint("1;31", f"✝ {name.upper()} ✝ ") + paint("2", rest),
+        paint("2", RULE),
+        sep="\n",
+        file=sys.stderr,
+    )
     n = 0  # santi stampati
     try:
         while a.nds < 0 or n < a.nds:
@@ -240,14 +386,29 @@ def main(argv=None):
             if a.wall and not special:
                 run(wall, text.encode())
             else:
-                print(paint("2", f"{ticket:04} {time.strftime('%H:%M:%S')}"),
-                      paint("1;35" if special else "1;33", text), flush=True)
+                print(
+                    paint("2", f"{ticket:04} {time.strftime('%H:%M:%S')}"),
+                    paint("1;35" if special else "1;33", text),
+                    flush=True,
+                )
             n = ticket
+            # ponytail: due player insieme, li mischia PipeWire/Pulse/CoreAudio; su ALSA nudo senza dmix uno tace
+            drone = (
+                subprocess.Popen(
+                    om, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
+                if om
+                else None
+            )
             if any(voice):
                 m.say(text, *voice)
+            if drone:
+                drone.wait()
             if a.nds < 0 or n < a.nds:
                 time.sleep(max(0, 60 / a.spm - (time.monotonic() - t)))
-    except OSError:  # stdout chiuso (`mannaggia | head`): niente traceback, anche senza SIGPIPE
+    except (
+        OSError
+    ):  # stdout chiuso (`mannaggia | head`): niente traceback, anche senza SIGPIPE
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         sys.exit(141)
     finally:

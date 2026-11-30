@@ -78,6 +78,10 @@ $PLAYER  →  mpv  →  mplayer  →  ffplay  →  espeak-ng  →  espeak  →  
 Se Google non risponde, passa alla voce offline: espeak su Linux/BSD, `say` su macOS,
 SAPI via PowerShell su Windows, che c'è sempre.
 Se non trova niente: *"Ok, vuoi l'audio, ma il player dove sta?"*
+`-p`/`--prete`: Google più basso, monotono, con l'eco da chiesa. Vuole mpv con rubberband
+(c'è su Debian & co.), implica `--audio`. Senza: avvisa e parla normale.
+`-m`/`--om`: 6 secondi di ommm da basso profondo sotto ogni santo, da solo o insieme alla voce.
+Lo genera mpv o ffplay, niente rete.
 
 ## Offline
 
